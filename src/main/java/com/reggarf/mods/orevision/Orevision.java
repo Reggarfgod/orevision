@@ -1,16 +1,18 @@
 package com.reggarf.mods.orevision;
 
-import com.mojang.logging.LogUtils;
+import com.reggarf.mods.orevision.client.ClientBootstrap;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
-import org.slf4j.Logger;
-
+import net.neoforged.fml.loading.FMLEnvironment;
 
 @Mod(Orevision.MODID)
 public class Orevision {
     public static final String MODID = "orevision";
-    private static final Logger LOGGER = LogUtils.getLogger();
-    public Orevision() {
 
+    public Orevision(IEventBus modEventBus) {
+        if (FMLEnvironment.dist == Dist.CLIENT) {
+            ClientBootstrap.init(modEventBus);
+        }
     }
-
 }

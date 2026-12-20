@@ -1,8 +1,13 @@
 {
-
   "key.categories.orevision": "OreVision",
-  "key.orevision.toggle": "Toggle Ore Vision",
-  "key.orevision.open": "Open Ore Vision Menu"
+  "key.orevision.toggle": "Toggle OreVision (Master)",
+  "key.orevision.open": "Open OreVision GUI",
+  "key.orevision.toggle_ores": "Toggle Ore X-Ray",
+  "key.orevision.toggle_storage": "Toggle Storage ESP",
+  "key.orevision.toggle_blocks": "Toggle Custom Blocks X-Ray",
+  "key.orevision.toggle_entities": "Toggle Entity ESP",
+  "key.orevision.toggle_players": "Toggle Player ESP",
+  "key.orevision.toggle_brightness": "Toggle Brightness / Fullbright",
+  "key.orevision.quick_add": "Quick Add Block Looking At",
+  "key.orevision.kill_mod": "Kill Mod & Delete Config"
 }
-
-
