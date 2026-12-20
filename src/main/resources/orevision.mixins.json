@@ -2,12 +2,12 @@
   "required": true,
   "minVersion": "0.8",
   "package": "com.reggarf.mods.orevision.mixin",
-  "compatibilityLevel": "JAVA_21",
-  "mixins": [
-
-  ],
+  "compatibilityLevel": "${java}",
+  "mixins": [],
   "client": [
-    "LightTextureMixin"
+    "LightTextureMixin",
+    "ZoomFovMixin",
+    "MouseHandlerZoomMixin"
   ],
   "injectors": {
     "defaultRequire": 1

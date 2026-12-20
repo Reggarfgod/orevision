@@ -1,15 +1,61 @@
 package com.reggarf.mods.orevision.mixin;
 
-import com.mojang.blaze3d.platform.NativeImage;
 import com.reggarf.mods.orevision.config.ModSettings;
 import com.reggarf.mods.orevision.config.OreVisionConfig;
-import net.minecraft.client.renderer.LightTexture;
-import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+//? if >=26.1 {
+/*import net.minecraft.client.renderer.LightmapRenderStateExtractor;
+import net.minecraft.client.renderer.state.LightmapRenderState;
+import org.joml.Vector3f;
+import org.joml.Vector3fc;
+import org.spongepowered.asm.mixin.Unique;
+
+/^**
+ * Applies OreVision's configurable brightness / fullbright boost directly to the extracted
+ * {@link LightmapRenderState} ambient light color. Injecting here works identically across
+ * OpenGL, Vulkan, Vanilla, and Sodium on Minecraft 26.1+.
+ ^/
+@Mixin(LightmapRenderStateExtractor.class)
+public abstract class LightTextureMixin {
+
+    @Unique
+    private float orevision$lastBoost = 0.0f;
+
+    @Inject(method = "extract", at = @At("RETURN"))
+    private void orevision$applyBrightnessBoost(LightmapRenderState renderState, float partialTicks, CallbackInfo ci) {
+        float boost = 0.0f;
+        if (!OreVisionConfig.isKilled()) {
+            ModSettings s = OreVisionConfig.settings();
+            if (s.brightnessEnabled && s.brightnessLevel > 0.001f) {
+                boost = Math.max(0.0f, Math.min(1.0f, s.brightnessLevel));
+            }
+        }
+
+        boolean changed = Math.abs(boost - this.orevision$lastBoost) > 0.001f;
+        this.orevision$lastBoost = boost;
+        if (changed) {
+            renderState.needsUpdate = true;
+        }
+        if (boost <= 0.001f) {
+            return;
+        }
+
+        Vector3fc base = renderState.ambientColor;
+        float r = Math.min(1.0f, base.x() + (1.0f - base.x()) * boost);
+        float g = Math.min(1.0f, base.y() + (1.0f - base.y()) * boost);
+        float b = Math.min(1.0f, base.z() + (1.0f - base.z()) * boost);
+        renderState.ambientColor = new Vector3f(r, g, b);
+    }
+}
+*///?} else {
+import com.mojang.blaze3d.platform.NativeImage;
+import net.minecraft.client.renderer.LightTexture;
+import org.spongepowered.asm.mixin.Final;
+import org.spongepowered.asm.mixin.Shadow;
 
 /**
  * Applies OreVision's configurable brightness / fullbright boost directly to the final
@@ -58,3 +104,4 @@ public abstract class LightTextureMixin {
         }
     }
 }
+//?}

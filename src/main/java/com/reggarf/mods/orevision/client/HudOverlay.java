@@ -4,8 +4,10 @@ import com.reggarf.mods.orevision.config.HudStyle;
 import com.reggarf.mods.orevision.config.ModSettings;
 import com.reggarf.mods.orevision.config.OreVisionConfig;
 import com.reggarf.mods.orevision.config.PlayerBoxMode;
+import com.reggarf.mods.orevision.keybinds.Keybinds;
 import com.reggarf.mods.orevision.scanner.BlockScanner;
 import com.reggarf.mods.orevision.scanner.EspRenderer;
+import com.reggarf.mods.orevision.util.ClientCompat;
 import com.reggarf.mods.orevision.util.ColorUtil;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
@@ -25,7 +27,7 @@ public final class HudOverlay {
     public static void render(GuiGraphics gfx, DeltaTracker deltaTracker) {
         if (OreVisionConfig.isKilled()) return;
         Minecraft mc = Minecraft.getInstance();
-        if (mc.options.hideGui || mc.level == null || mc.player == null) return;
+        if (ClientCompat.isHudHidden(mc) || mc.level == null || mc.player == null) return;
 
         ModSettings s = OreVisionConfig.settings();
         // Draw screen-projected 2D player boxes underneath the corner status HUD.
@@ -38,7 +40,13 @@ public final class HudOverlay {
             renderSpectatorWarning(gfx, mc, s);
         }
 
-        if (!s.hudEnabled || (!s.masterEnabled && !s.brightnessEnabled)) return;
+        boolean zooming = ZoomController.isZooming();
+        // Always show live zoom controls pill while zooming, and a brief one-time tip on first world join.
+        if (zooming || ZoomController.shouldShowJoinHint()) {
+            renderZoomHint(gfx, mc, zooming);
+        }
+
+        if (!s.hudEnabled || (!s.masterEnabled && !s.brightnessEnabled && !zooming)) return;
 
         Font font = mc.font;
         List<HudEntry> entries = collectHudEntries(s);
@@ -77,6 +85,9 @@ public final class HudOverlay {
         }
         if (s.brightnessEnabled) {
             entries.add(new HudEntry("Bright", Math.round(s.brightnessLevel * 100) + "%", true, 0xFFF5B759));
+        }
+        if (ZoomController.isZooming()) {
+            entries.add(new HudEntry("Zoom", ZoomController.zoomLabel(), true, 0xFF94E4D3));
         }
         return entries;
     }
@@ -281,6 +292,35 @@ public final class HudOverlay {
 
         gfx.drawString(font, "!", x + 9, y + 5, accent, true);
         gfx.drawString(font, text, x + 17, y + 5, 0xFFFFFFFF, true);
+    }
+
+    private static void renderZoomHint(GuiGraphics gfx, Minecraft mc, boolean zooming) {
+        Font font = mc.font;
+        String key = Keybinds.ZOOM != null ? Keybinds.ZOOM.getTranslatedKeyMessage().getString() : "C";
+        String text = zooming
+                ? "Zoom " + ZoomController.zoomLabel() + "  ·  Scroll: Farther / Closer  ·  Release [" + key + "]"
+                : "Tip: Hold [" + key + "] to Zoom  ·  Scroll Up/Down: Farther / Closer";
+
+        int screenW = mc.getWindow().getGuiScaledWidth();
+        int screenH = mc.getWindow().getGuiScaledHeight();
+        int maxW = Math.max(120, screenW - 24);
+        if (font.width(text) > maxW - 18) {
+            text = font.plainSubstrByWidth(text, Math.max(20, maxW - 26)) + "...";
+        }
+
+        int w = font.width(text) + 18;
+        int h = 16;
+        int x = (screenW - w) / 2;
+        int y = Math.max(48, screenH - 58);
+        int accent = 0xFF94E4D3;
+
+        gfx.fill(x, y, x + w, y + h, 0xCC0A0A0A);
+        gfx.fill(x, y, x + 2, y + h, accent);
+        gfx.fill(x + w - 1, y, x + w, y + h, 0x6694E4D3);
+        gfx.fill(x, y, x + w, y + 1, 0x6694E4D3);
+        gfx.fill(x, y + h - 1, x + w, y + h, 0x6694E4D3);
+
+        gfx.drawString(font, text, x + 9, y + 4, zooming ? 0xFFFFFFFF : 0xFFE2E8F0, true);
     }
 
     private record SpectatorAlert(String name, double distance) {

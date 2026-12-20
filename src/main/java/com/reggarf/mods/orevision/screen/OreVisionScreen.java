@@ -1,10 +1,13 @@
 package com.reggarf.mods.orevision.screen;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.reggarf.mods.orevision.config.*;
 import com.reggarf.mods.orevision.keybinds.Keybinds;
 import com.reggarf.mods.orevision.scanner.BlockScanner;
 import com.reggarf.mods.orevision.scanner.BoxRenderMode;
+import com.reggarf.mods.orevision.scanner.StorageItemCache;
 import com.reggarf.mods.orevision.util.BlockClassifier;
+import com.reggarf.mods.orevision.util.ClientCompat;
 import com.reggarf.mods.orevision.util.ColorUtil;
 import com.reggarf.mods.orevision.util.EntityClassifier;
 import com.reggarf.mods.orevision.util.QuickAddHelper;
@@ -12,7 +15,6 @@ import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.components.PlayerFaceRenderer;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -24,7 +26,13 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.SpawnEggItem;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
-import org.lwjgl.glfw.GLFW;
+//? if >=26.1 {
+/*import net.minecraft.client.gui.components.PlayerFaceExtractor;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+*///?} else {
+import net.minecraft.client.gui.components.PlayerFaceRenderer;
+//?}
 
 import java.util.*;
 
@@ -52,7 +60,7 @@ public class OreVisionScreen extends Screen {
     }
 
     private enum FilterMode {
-        ALL("All"), ON("On"), OFF("Off"),
+        ALL("All"), ON("On"), OFF("Off"), CONTENTS("Contents"),
         CHESTS("Chests"), SHULKERS("Shulkers"), DUNGEON("Dungeon"),
         TRACKED("Tracked"), ALL_BLOCKS("All Blocks"), VANILLA("Vanilla"), MODDED("Modded"),
         HOSTILE("Hostile"), PASSIVE("Passive"), ITEMS("Items"), VEHICLES("Vehicles"), MISC("Misc");
@@ -87,6 +95,7 @@ public class OreVisionScreen extends Screen {
     private String lastSearch = "";
 
     private final List<BlockRow> blockRows = new ArrayList<>();
+    private final List<StorageItemCache.AggregatedItem> storageItemRows = new ArrayList<>();
     private final List<EntityRow> entityRows = new ArrayList<>();
     private final List<PlayerRow> playerRows = new ArrayList<>();
     private final List<SettingItem> settingItems = new ArrayList<>();
@@ -218,6 +227,10 @@ public class OreVisionScreen extends Screen {
         return activeTab == Tab.ORES || activeTab == Tab.STORAGE || activeTab == Tab.BLOCKS || activeTab == Tab.ENTITIES;
     }
 
+    private boolean isStorageContentsMode() {
+        return activeTab == Tab.STORAGE && activeFilter == FilterMode.CONTENTS;
+    }
+
     private void updateSearchVisibility() {
         if (searchBox != null) {
             boolean show = isSearchTab();
@@ -248,7 +261,7 @@ public class OreVisionScreen extends Screen {
     private FilterMode[] filtersFor(Tab tab) {
         return switch (tab) {
             case ORES -> new FilterMode[]{FilterMode.ALL, FilterMode.ON, FilterMode.OFF};
-            case STORAGE -> new FilterMode[]{FilterMode.ALL, FilterMode.ON, FilterMode.OFF, FilterMode.CHESTS, FilterMode.SHULKERS, FilterMode.DUNGEON};
+            case STORAGE -> new FilterMode[]{FilterMode.ALL, FilterMode.ON, FilterMode.OFF, FilterMode.CONTENTS, FilterMode.CHESTS, FilterMode.SHULKERS, FilterMode.DUNGEON};
             case BLOCKS -> new FilterMode[]{FilterMode.TRACKED, FilterMode.ALL_BLOCKS, FilterMode.VANILLA, FilterMode.MODDED};
             case ENTITIES -> new FilterMode[]{FilterMode.ALL, FilterMode.TRACKED, FilterMode.HOSTILE, FilterMode.PASSIVE, FilterMode.ITEMS, FilterMode.VEHICLES, FilterMode.MISC};
             default -> new FilterMode[0];
@@ -257,6 +270,7 @@ public class OreVisionScreen extends Screen {
 
     private void rebuildRows() {
         blockRows.clear();
+        storageItemRows.clear();
         entityRows.clear();
         playerRows.clear();
         settingItems.clear();
@@ -265,7 +279,13 @@ public class OreVisionScreen extends Screen {
 
         switch (activeTab) {
             case ORES -> buildBlockRows(EspCategory.ORES, filter);
-            case STORAGE -> buildBlockRows(EspCategory.STORAGE, filter);
+            case STORAGE -> {
+                if (activeFilter == FilterMode.CONTENTS) {
+                    buildStorageItemRows(filter);
+                } else {
+                    buildBlockRows(EspCategory.STORAGE, filter);
+                }
+            }
             case BLOCKS -> buildAllBlocksRows(filter);
             case ENTITIES -> buildEntityRows(filter);
             case PLAYERS -> buildPlayerRows();
@@ -312,6 +332,23 @@ public class OreVisionScreen extends Screen {
                 .thenComparing(r -> r.displayName, String.CASE_INSENSITIVE_ORDER));
     }
 
+    private void buildStorageItemRows(String filter) {
+        for (StorageItemCache.AggregatedItem item : StorageItemCache.aggregateInRange(BlockScanner.getStorageResults())) {
+            String idStr = item.id().toString();
+            if (!filter.isEmpty()
+                    && !item.displayName().toLowerCase(Locale.ROOT).contains(filter)
+                    && !idStr.toLowerCase(Locale.ROOT).contains(filter)) {
+                continue;
+            }
+            storageItemRows.add(item);
+        }
+
+        storageItemRows.sort(Comparator
+                .comparing((StorageItemCache.AggregatedItem it) -> OreVisionConfig.isStorageItemFiltered(it.id()) ? 0 : 1)
+                .thenComparing(Comparator.comparingInt(StorageItemCache.AggregatedItem::totalCount).reversed())
+                .thenComparing(StorageItemCache.AggregatedItem::displayName, String.CASE_INSENSITIVE_ORDER));
+    }
+
     private void buildAllBlocksRows(String filter) {
         Map<ResourceLocation, TargetEntry> tracked = OreVisionConfig.blocks();
         if (activeFilter == FilterMode.TRACKED) {
@@ -351,7 +388,7 @@ public class OreVisionScreen extends Screen {
 
     private void buildEntityRows(String filter) {
         for (EntityType<?> type : BuiltInRegistries.ENTITY_TYPE) {
-            if (type == EntityType.PLAYER) continue;
+            if (ClientCompat.isPlayerEntity(type)) continue;
             ResourceLocation id = BuiltInRegistries.ENTITY_TYPE.getKey(type);
             if (id == null) continue;
 
@@ -368,8 +405,12 @@ public class OreVisionScreen extends Screen {
             String name = type.getDescription().getString();
             if (!filter.isEmpty() && !name.toLowerCase(Locale.ROOT).contains(filter) && !id.toString().toLowerCase(Locale.ROOT).contains(filter)) continue;
 
+            //? if >=26.1 {
+            /*ItemStack icon = SpawnEggItem.byId(type).map(h -> new ItemStack(h.value())).orElse(ItemStack.EMPTY);
+            *///?} else {
             SpawnEggItem egg = SpawnEggItem.byId(type);
             ItemStack icon = egg != null ? new ItemStack(egg) : ItemStack.EMPTY;
+            //?}
             entityRows.add(new EntityRow(id, type, icon, name, group));
         }
 
@@ -480,12 +521,13 @@ public class OreVisionScreen extends Screen {
 
         settingItems.add(SettingItem.header("Keybinds"));
         settingItems.add(new SettingItem(SettingKind.KEYBIND_INFO, "", null,
-                "All keybinds can be customized inside Minecraft's Options > Controls menu.", "Low"));
+                "Hold [" + keyName(Keybinds.ZOOM, "C") + "] to zoom and scroll up/down for farther/closer. Rebind keys in Options > Controls.", "Low"));
     }
 
     private void updateTotalHeight() {
         contentTotalHeight = switch (activeTab) {
-            case ORES, STORAGE, BLOCKS -> Math.max(ROW_STEP, blockRows.size() * ROW_STEP);
+            case ORES, BLOCKS -> Math.max(ROW_STEP, blockRows.size() * ROW_STEP);
+            case STORAGE -> Math.max(ROW_STEP, (isStorageContentsMode() ? storageItemRows.size() : blockRows.size()) * ROW_STEP);
             case ENTITIES -> Math.max(ROW_STEP, entityRows.size() * ROW_STEP);
             case PLAYERS -> 112 + Math.max(ROW_STEP, playerRows.size() * ROW_STEP) + 8;
             case SETTINGS -> {
@@ -509,6 +551,18 @@ public class OreVisionScreen extends Screen {
         return false;
     }
 
+    //? if >=26.1 {
+    /*@Override
+    public void extractBackground(GuiGraphics gfx, int mouseX, int mouseY, float partialTick) {
+        // Skip vanilla blur so the UI stays crisp and the live world remains readable behind it.
+    }
+
+    @Override
+    public void extractRenderState(GuiGraphics gfx, int mouseX, int mouseY, float partialTick) {
+        renderScreenContent(gfx, mouseX, mouseY, partialTick);
+        super.extractRenderState(gfx, mouseX, mouseY, partialTick);
+    }
+    *///?} else {
     @Override
     public void renderBackground(GuiGraphics gfx, int mouseX, int mouseY, float partialTick) {
         // Skip vanilla 1.21 blur so the UI stays crisp and the live world remains readable behind it.
@@ -516,10 +570,20 @@ public class OreVisionScreen extends Screen {
 
     @Override
     public void render(GuiGraphics gfx, int mouseX, int mouseY, float partialTick) {
+        renderScreenContent(gfx, mouseX, mouseY, partialTick);
+        super.render(gfx, mouseX, mouseY, partialTick);
+    }
+    //?}
+
+    private void renderScreenContent(GuiGraphics gfx, int mouseX, int mouseY, float partialTick) {
         hoveredInspector = null;
 
         if (minecraft != null && minecraft.level == null) {
+            //? if >=26.1 {
+            /*extractPanorama(gfx, partialTick);
+            *///?} else {
             renderPanorama(gfx, partialTick);
+            //?}
         }
         // Airy Sodium-style translucent dark gradient over the live world
         gfx.fillGradient(0, 0, width, height, UiTheme.BACKDROP_TOP, UiTheme.BACKDROP_BOTTOM);
@@ -530,7 +594,14 @@ public class OreVisionScreen extends Screen {
         // Scissor-clipped main floating row stack
         gfx.enableScissor(mainX, listTop, mainX + mainW, listBottom);
         switch (activeTab) {
-            case ORES, STORAGE, BLOCKS -> renderBlockRows(gfx, mouseX, mouseY);
+            case ORES, BLOCKS -> renderBlockRows(gfx, mouseX, mouseY);
+            case STORAGE -> {
+                if (isStorageContentsMode()) {
+                    renderStorageItemRows(gfx, mouseX, mouseY);
+                } else {
+                    renderBlockRows(gfx, mouseX, mouseY);
+                }
+            }
             case ENTITIES -> renderEntityRows(gfx, mouseX, mouseY);
             case PLAYERS -> renderPlayersTab(gfx, mouseX, mouseY);
             case SETTINGS -> renderSettingsTab(gfx, mouseX, mouseY);
@@ -542,8 +613,6 @@ public class OreVisionScreen extends Screen {
             renderInspector(gfx);
         }
         renderFooter(gfx, mouseX, mouseY);
-
-        super.render(gfx, mouseX, mouseY, partialTick);
     }
 
     private void renderTopBar(GuiGraphics gfx, int mouseX, int mouseY) {
@@ -605,9 +674,13 @@ public class OreVisionScreen extends Screen {
         gfx.drawString(font, activeTab.label, mainX + 2, catY + 3, activeTab.accent, true);
         int descX = mainX + 10 + font.width(activeTab.label);
         if (mainW >= 320) {
-            String desc = activeTab.description;
+            int filterCount = activeTab == Tab.STORAGE ? OreVisionConfig.storageItemFilter().size() : 0;
+            String desc = filterCount > 0
+                    ? "Item filter active (" + filterCount + ") — showing matching containers only"
+                    : activeTab.description;
             int maxDescW = mainW - (descX - mainX) - 72;
-            gfx.drawString(font, UiTheme.clip(font, desc, maxDescW), descX, catY + 3, UiTheme.TEXT_MUTED, true);
+            gfx.drawString(font, UiTheme.clip(font, desc, maxDescW), descX, catY + 3,
+                    filterCount > 0 ? UiTheme.ACCENT : UiTheme.TEXT_MUTED, true);
         }
 
         if (activeTab.category != null) {
@@ -636,15 +709,29 @@ public class OreVisionScreen extends Screen {
 
             // Bulk action buttons right-aligned
             int bx = mainX + mainW - 8;
-            bx -= 42;
-            UiTheme.drawButton(gfx, font, bx, searchY, 42, 16, "Reset",
-                    UiTheme.inside(mouseX, mouseY, bx, searchY, 42, 16), false, UiTheme.WARNING);
-            bx -= 46;
-            UiTheme.drawButton(gfx, font, bx, searchY, 43, 16, "All Off",
-                    UiTheme.inside(mouseX, mouseY, bx, searchY, 43, 16), false, UiTheme.DANGER);
-            bx -= 43;
-            UiTheme.drawButton(gfx, font, bx, searchY, 40, 16, "All On",
-                    UiTheme.inside(mouseX, mouseY, bx, searchY, 40, 16), false, UiTheme.SUCCESS);
+            if (isStorageContentsMode()) {
+                int filterCount = OreVisionConfig.storageItemFilter().size();
+                bx -= 48;
+                UiTheme.drawButton(gfx, font, bx, searchY, 48, 16, "Clear",
+                        UiTheme.inside(mouseX, mouseY, bx, searchY, 48, 16), filterCount > 0, UiTheme.DANGER);
+                bx -= 82;
+                int indexed = StorageItemCache.getIndexedContainerCount(BlockScanner.getStorageResults());
+                int totalStorage = BlockScanner.getStorageResults().size();
+                String status = filterCount > 0 ? filterCount + " filtered" : indexed + "/" + totalStorage + " idx";
+                gfx.drawString(font, UiTheme.clip(font, status, 78),
+                        bx + Math.max(0, 78 - font.width(status)), searchY + 4,
+                        filterCount > 0 ? UiTheme.ACCENT : UiTheme.TEXT_MUTED, false);
+            } else {
+                bx -= 42;
+                UiTheme.drawButton(gfx, font, bx, searchY, 42, 16, "Reset",
+                        UiTheme.inside(mouseX, mouseY, bx, searchY, 42, 16), false, UiTheme.WARNING);
+                bx -= 46;
+                UiTheme.drawButton(gfx, font, bx, searchY, 43, 16, "All Off",
+                        UiTheme.inside(mouseX, mouseY, bx, searchY, 43, 16), false, UiTheme.DANGER);
+                bx -= 43;
+                UiTheme.drawButton(gfx, font, bx, searchY, 40, 16, "All On",
+                        UiTheme.inside(mouseX, mouseY, bx, searchY, 40, 16), false, UiTheme.SUCCESS);
+            }
 
             // Clean underline filter tabs (Sodium minimal style)
             int fy = catY + 41;
@@ -742,6 +829,9 @@ public class OreVisionScreen extends Screen {
 
             if (rowHover) {
                 String styleTxt = (entry != null && entry.styleOverride != null) ? entry.styleOverride.label() : "Global";
+                String hint = activeTab == Tab.STORAGE
+                        ? "Click to toggle · Right-click to edit · Contents filters by item"
+                        : "Click to toggle · Right-click to edit color & style";
                 hoveredInspector = new InspectorInfo(
                         row.displayName,
                         row.id.toString(),
@@ -753,7 +843,91 @@ public class OreVisionScreen extends Screen {
                                 + "  ·  Label: " + (label ? "On" : "Off")
                                 + "\nStyle: " + styleTxt,
                         null,
-                        "Click to toggle · Right-click to edit color & style",
+                        hint,
+                        rowAccent
+                );
+            }
+
+            y += ROW_STEP;
+        }
+    }
+
+    private void renderStorageItemRows(GuiGraphics gfx, int mouseX, int mouseY) {
+        if (storageItemRows.isEmpty()) {
+            boolean sp = minecraft != null && minecraft.hasSingleplayerServer();
+            String empty = lastSearch != null && !lastSearch.isBlank()
+                    ? "No stored items match your search."
+                    : (sp
+                        ? "No stored items found in range — enable Storage ESP, move closer, or click Rescan."
+                        : "No stored items cached yet — open any chest, barrel, or shulker to index it.");
+            gfx.drawCenteredString(font, UiTheme.clip(font, empty, listRight - listLeft - 12),
+                    (listLeft + listRight) / 2, listTop + 26, UiTheme.TEXT_MUTED);
+            return;
+        }
+
+        int y = listTop - (int) scrollOffset;
+        int rowW = listRight - listLeft;
+        int indexed = StorageItemCache.getIndexedContainerCount(BlockScanner.getStorageResults());
+        int totalStorage = BlockScanner.getStorageResults().size();
+        int activeFilterCount = OreVisionConfig.storageItemFilter().size();
+
+        for (StorageItemCache.AggregatedItem item : storageItemRows) {
+            if (y + ROW_HEIGHT < listTop) {
+                y += ROW_STEP;
+                continue;
+            }
+            if (y > listBottom) break;
+
+            boolean filtered = OreVisionConfig.isStorageItemFiltered(item.id());
+            int rowAccent = filtered ? UiTheme.ACCENT : UiTheme.TEXT_MUTED;
+            boolean rowHover = mouseY >= listTop && mouseY < listBottom
+                    && UiTheme.inside(mouseX, mouseY, listLeft, y, rowW, ROW_HEIGHT);
+
+            UiTheme.drawOptionRow(gfx, listLeft, y, rowW, ROW_HEIGHT, rowHover, filtered, UiTheme.ACCENT);
+
+            if (!item.icon().isEmpty()) {
+                gfx.renderItem(item.icon(), listLeft + 6, y + 4);
+            } else {
+                gfx.fill(listLeft + 8, y + 6, listLeft + 20, y + 18, UiTheme.ACCENT);
+            }
+
+            int rx = listLeft + rowW - 8;
+            int toggleSize = 12;
+            rx -= toggleSize;
+            int toggleX = rx;
+            UiTheme.drawSquareToggle(gfx, toggleX, y + 6, toggleSize, filtered, UiTheme.ACCENT,
+                    rowHover && UiTheme.inside(mouseX, mouseY, toggleX - 2, y, toggleSize + 4, ROW_HEIGHT));
+
+            String countTxt = "x" + item.totalCount();
+            int countW = font.width(countTxt);
+            rx -= countW + 8;
+            gfx.drawString(font, countTxt, rx, y + 8, filtered ? UiTheme.ACCENT : UiTheme.TEXT_PRIMARY, true);
+
+            int textX = listLeft + 27;
+            int maxW = rx - textX - 8;
+            String nameShown = UiTheme.clip(font, item.displayName(), maxW);
+            gfx.drawString(font, nameShown, textX, y + 8, filtered ? UiTheme.TEXT_PRIMARY : UiTheme.TEXT_SECONDARY, true);
+
+            int afterName = textX + font.width(nameShown) + 6;
+            String chestBadge = item.containerCount() + (item.containerCount() == 1 ? " box" : " boxes");
+            if (maxW - (afterName - textX) > 28) {
+                gfx.drawString(font, UiTheme.clip(font, chestBadge, maxW - (afterName - textX)),
+                        afterName, y + 8, UiTheme.TEXT_MUTED, false);
+            }
+
+            if (rowHover) {
+                hoveredInspector = new InspectorInfo(
+                        item.displayName(),
+                        item.id().toString(),
+                        item.icon(),
+                        rowAccent,
+                        filtered ? "Filtered (ESP Active)" : "Not Filtered",
+                        "Total found: x" + item.totalCount()
+                                + "\nContainers: " + item.containerCount()
+                                + "\nIndexed: " + indexed + "/" + totalStorage
+                                + "\nActive filters: " + activeFilterCount,
+                        null,
+                        "Click to " + (filtered ? "remove from" : "add to") + " Storage ESP item filter.",
                         rowAccent
                 );
             }
@@ -920,7 +1094,11 @@ public class OreVisionScreen extends Screen {
             UiTheme.drawOptionRow(gfx, listLeft, y, rowW, ROW_HEIGHT, rowHover, enabled || friend, friend ? s.playerFriendColor : color);
 
             if (pr.player != null) {
+                //? if >=26.1 {
+                /*PlayerFaceExtractor.extractRenderState(gfx, pr.player.getSkin(), listLeft + 6, y + 4, 16);
+                *///?} else {
                 PlayerFaceRenderer.draw(gfx, pr.player.getSkin(), listLeft + 6, y + 4, 16);
+                //?}
             } else {
                 gfx.fill(listLeft + 6, y + 4, listLeft + 22, y + 20, 0xFF262626);
                 gfx.drawString(font, pr.username.substring(0, 1).toUpperCase(Locale.ROOT), listLeft + 11, y + 8, UiTheme.TEXT_MUTED, false);
@@ -1067,9 +1245,10 @@ public class OreVisionScreen extends Screen {
                 }
                 case KEYBIND_INFO -> {
                     UiTheme.drawOptionRow(gfx, listLeft, y, rowW, ROW_HEIGHT, rowHover, false, UiTheme.ACCENT);
-                    String info = String.format("X-Ray [%s]   GUI [%s]   Bright [%s]   Kill [%s]",
+                    String info = String.format("X-Ray [%s]  GUI [%s]  Zoom [%s]  Bright [%s]  Kill [%s]",
                             keyName(Keybinds.TOGGLE, "O"),
                             keyName(Keybinds.OPEN, "I"),
+                            keyName(Keybinds.ZOOM, "C"),
                             keyName(Keybinds.TOGGLE_BRIGHTNESS, "Unbound"),
                             keyName(Keybinds.KILL_MOD, "Unbound"));
                     gfx.drawString(font, UiTheme.clip(font, info, rowW - 14), listLeft + 8, y + 8, UiTheme.TEXT_SECONDARY, false);
@@ -1163,7 +1342,7 @@ public class OreVisionScreen extends Screen {
             int hintY = cardY + cardMaxH - 26;
             gfx.fill(x, hintY - 5, x + innerW, hintY - 4, UiTheme.DIVIDER);
             gfx.drawString(font, UiTheme.clip(font, "Hover any row for details", innerW), x, hintY, UiTheme.TEXT_MUTED, false);
-            gfx.drawString(font, UiTheme.clip(font, "[" + keyName(Keybinds.TOGGLE, "O") + "] X-Ray · [" + keyName(Keybinds.OPEN, "I") + "] Menu", innerW),
+            gfx.drawString(font, UiTheme.clip(font, "[" + keyName(Keybinds.TOGGLE, "O") + "] X-Ray · [" + keyName(Keybinds.OPEN, "I") + "] Menu · [" + keyName(Keybinds.ZOOM, "C") + "] Zoom", innerW),
                     x, hintY + 11, UiTheme.TEXT_SECONDARY, false);
             return;
         }
@@ -1291,8 +1470,23 @@ public class OreVisionScreen extends Screen {
         }
     }
 
+    //? if >=26.1 {
+    /*@Override
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (handleMouseClick(event.x(), event.y(), event.button(), event, doubleClick)) return true;
+        return super.mouseClicked(event, doubleClick);
+    }
+
+    private boolean handleMouseClick(double mouseX, double mouseY, int button, MouseButtonEvent rawEvent, boolean doubleClick) {
+    *///?} else {
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (handleMouseClick(mouseX, mouseY, button)) return true;
+        return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    private boolean handleMouseClick(double mouseX, double mouseY, int button) {
+    //?}
         ModSettings s = OreVisionConfig.settings();
 
         // Top bar tabs & controls
@@ -1373,7 +1567,11 @@ public class OreVisionScreen extends Screen {
             if (UiTheme.inside(mouseX, mouseY, searchX, searchY, searchW, 16)) {
                 setFocused(searchBox);
                 searchBox.setFocused(true);
+                //? if >=26.1 {
+                /*searchBox.mouseClicked(rawEvent, doubleClick);
+                *///?} else {
                 searchBox.mouseClicked(mouseX, mouseY, button);
+                //?}
                 return true;
             }
             int clearX = searchX + searchW + 3;
@@ -1386,20 +1584,30 @@ public class OreVisionScreen extends Screen {
             }
 
             int ax = mainX + mainW - 8;
-            ax -= 42;
-            if (UiTheme.inside(mouseX, mouseY, ax, searchY, 42, 16)) {
-                handleBulkReset();
-                return true;
-            }
-            ax -= 46;
-            if (UiTheme.inside(mouseX, mouseY, ax, searchY, 43, 16)) {
-                handleBulkSet(false);
-                return true;
-            }
-            ax -= 43;
-            if (UiTheme.inside(mouseX, mouseY, ax, searchY, 40, 16)) {
-                handleBulkSet(true);
-                return true;
+            if (isStorageContentsMode()) {
+                ax -= 48;
+                if (UiTheme.inside(mouseX, mouseY, ax, searchY, 48, 16)) {
+                    OreVisionConfig.clearStorageItemFilter();
+                    OreVisionConfig.save();
+                    rebuildRows();
+                    return true;
+                }
+            } else {
+                ax -= 42;
+                if (UiTheme.inside(mouseX, mouseY, ax, searchY, 42, 16)) {
+                    handleBulkReset();
+                    return true;
+                }
+                ax -= 46;
+                if (UiTheme.inside(mouseX, mouseY, ax, searchY, 43, 16)) {
+                    handleBulkSet(false);
+                    return true;
+                }
+                ax -= 43;
+                if (UiTheme.inside(mouseX, mouseY, ax, searchY, 40, 16)) {
+                    handleBulkSet(true);
+                    return true;
+                }
             }
 
             int fy = catY + 41;
@@ -1440,7 +1648,10 @@ public class OreVisionScreen extends Screen {
         // Viewport clicks
         if (UiTheme.inside(mouseX, mouseY, mainX, listTop, mainW - 6, listBottom - listTop)) {
             boolean handled = switch (activeTab) {
-                case ORES, STORAGE, BLOCKS -> clickBlockRow(mouseX, mouseY, button);
+                case ORES, BLOCKS -> clickBlockRow(mouseX, mouseY, button);
+                case STORAGE -> isStorageContentsMode()
+                        ? clickStorageItemRow(mouseX, mouseY)
+                        : clickBlockRow(mouseX, mouseY, button);
                 case ENTITIES -> clickEntityRow(mouseX, mouseY, button);
                 case PLAYERS -> clickPlayersTab(mouseX, mouseY, button);
                 case SETTINGS -> clickSettingsTab(mouseX, mouseY, button);
@@ -1448,7 +1659,7 @@ public class OreVisionScreen extends Screen {
             if (handled) return true;
         }
 
-        return super.mouseClicked(mouseX, mouseY, button);
+        return false;
     }
 
     private void handleBulkSet(boolean enable) {
@@ -1486,13 +1697,29 @@ public class OreVisionScreen extends Screen {
         }
     }
 
+    private boolean clickStorageItemRow(double mx, double my) {
+        int y = listTop - (int) scrollOffset;
+        int rowW = listRight - listLeft;
+
+        for (StorageItemCache.AggregatedItem item : storageItemRows) {
+            if (y + ROW_HEIGHT >= listTop && y <= listBottom && UiTheme.inside(mx, my, listLeft, y, rowW, ROW_HEIGHT)) {
+                OreVisionConfig.toggleStorageItemFilter(item.id());
+                OreVisionConfig.save();
+                rebuildRows();
+                return true;
+            }
+            y += ROW_STEP;
+        }
+        return false;
+    }
+
     private boolean clickBlockRow(double mx, double my, int button) {
         int y = listTop - (int) scrollOffset;
         int rowW = listRight - listLeft;
 
         for (BlockRow row : blockRows) {
             if (y + ROW_HEIGHT >= listTop && y <= listBottom && UiTheme.inside(mx, my, listLeft, y, rowW, ROW_HEIGHT)) {
-                if (button == 1) {
+                if (button == InputConstants.MOUSE_BUTTON_RIGHT) {
                     openBlockEditor(row);
                     return true;
                 }
@@ -1537,7 +1764,7 @@ public class OreVisionScreen extends Screen {
                     BlockScanner.requestImmediateRescan();
                     return true;
                 }
-                if (UiTheme.inside(mx, my, toggleX - 4, y, 22, ROW_HEIGHT) || button == 0) {
+                if (UiTheme.inside(mx, my, toggleX - 4, y, 22, ROW_HEIGHT) || button == InputConstants.MOUSE_BUTTON_LEFT) {
                     TargetEntry entry = ensureBlockEntry(row);
                     entry.enabled = !entry.enabled;
                     OreVisionConfig.markDirty();
@@ -1569,7 +1796,7 @@ public class OreVisionScreen extends Screen {
             rebuildRows();
         }
                 : null;
-        minecraft.setScreen(new StyleEditorScreen(
+        ClientCompat.setScreen(minecraft, new StyleEditorScreen(
                 this, row.displayName, row.id.toString(), row.icon,
                 entry.color, defColor, true, true,
                 entry.enabled, entry.tracer, entry.label, entry.styleOverride,
@@ -1592,7 +1819,7 @@ public class OreVisionScreen extends Screen {
         for (EntityRow row : entityRows) {
             if (y + ROW_HEIGHT >= listTop && y <= listBottom && UiTheme.inside(mx, my, listLeft, y, rowW, ROW_HEIGHT)) {
                 TargetEntry entry = OreVisionConfig.getEntity(row.id);
-                if (button == 1) {
+                if (button == InputConstants.MOUSE_BUTTON_RIGHT) {
                     openEntityEditor(row, entry);
                     return true;
                 }
@@ -1631,7 +1858,7 @@ public class OreVisionScreen extends Screen {
     }
 
     private void openEntityEditor(EntityRow row, TargetEntry entry) {
-        minecraft.setScreen(new StyleEditorScreen(
+        ClientCompat.setScreen(minecraft, new StyleEditorScreen(
                 this, row.displayName, row.id.toString(), row.icon,
                 entry.color, ColorUtil.defaultEntityColor(row.type),
                 true, true, entry.enabled, entry.tracer, entry.label, entry.styleOverride,
@@ -1667,13 +1894,13 @@ public class OreVisionScreen extends Screen {
         int oy3 = y + 46;
         int halfW = Math.max(100, (rowW - 20) / 2);
         if (UiTheme.inside(mx, my, listLeft + 8, oy3, halfW - 4, 15)) {
-            s.playerBoxMode = button == 1 ? s.playerBoxMode.prev() : s.playerBoxMode.next();
+            s.playerBoxMode = button == InputConstants.MOUSE_BUTTON_RIGHT ? s.playerBoxMode.prev() : s.playerBoxMode.next();
             OreVisionConfig.markDirty();
             return true;
         }
         int modeX = listLeft + 8 + halfW;
         if (UiTheme.inside(mx, my, modeX, oy3, halfW - 4, 15)) {
-            s.playerColorMode = button == 1 ? s.playerColorMode.next().next() : s.playerColorMode.next();
+            s.playerColorMode = button == InputConstants.MOUSE_BUTTON_RIGHT ? s.playerColorMode.next().next() : s.playerColorMode.next();
             OreVisionConfig.markDirty();
             return true;
         }
@@ -1708,7 +1935,7 @@ public class OreVisionScreen extends Screen {
         for (PlayerRow pr : playerRows) {
             if (UiTheme.inside(mx, my, listLeft, y, rowW, ROW_HEIGHT)) {
                 PlayerEntry entry = OreVisionConfig.getOrCreatePlayer(pr.username);
-                if (button == 1) {
+                if (button == InputConstants.MOUSE_BUTTON_RIGHT) {
                     openPlayerEditor(pr, entry);
                     return true;
                 }
@@ -1747,7 +1974,7 @@ public class OreVisionScreen extends Screen {
                     openPlayerEditor(pr, entry);
                     return true;
                 }
-                if (UiTheme.inside(mx, my, toggleX - 4, y, 22, ROW_HEIGHT) || button == 0) {
+                if (UiTheme.inside(mx, my, toggleX - 4, y, 22, ROW_HEIGHT) || button == InputConstants.MOUSE_BUTTON_LEFT) {
                     entry.enabled = !entry.enabled;
                     OreVisionConfig.markDirty();
                     return true;
@@ -1759,7 +1986,7 @@ public class OreVisionScreen extends Screen {
     }
 
     private void openGlobalColorEditor(String label, int current, int def, java.util.function.IntConsumer setter) {
-        minecraft.setScreen(new StyleEditorScreen(
+        ClientCompat.setScreen(minecraft, new StyleEditorScreen(
                 this, label, "Global Player ESP Color", null,
                 current, def, false, false, true, false, false, null,
                 (color, en, tr, lb, style) -> setter.accept(color),
@@ -1770,7 +1997,7 @@ public class OreVisionScreen extends Screen {
     private void openPlayerEditor(PlayerRow pr, PlayerEntry entry) {
         ModSettings s = OreVisionConfig.settings();
         int initial = entry.color != 0 ? entry.color : (entry.friend ? s.playerFriendColor : s.playerDefaultColor);
-        minecraft.setScreen(new StyleEditorScreen(
+        ClientCompat.setScreen(minecraft, new StyleEditorScreen(
                 this, pr.username, entry.friend ? "Friend Player" : "Player Rule", null,
                 initial, entry.friend ? s.playerFriendColor : s.playerDefaultColor,
                 true, false, entry.enabled, entry.tracer, entry.label, null,
@@ -1810,7 +2037,7 @@ public class OreVisionScreen extends Screen {
                     case TOGGLE_BRIGHTNESS -> { s.brightnessEnabled = !s.brightnessEnabled; OreVisionConfig.markDirty(); return true; }
                     case RENDER_MODE -> {
                         BoxRenderMode[] vals = BoxRenderMode.values();
-                        s.renderMode = button == 1 ? vals[(s.renderMode.ordinal() + vals.length - 1) % vals.length] : s.renderMode.next();
+                        s.renderMode = button == InputConstants.MOUSE_BUTTON_RIGHT ? vals[(s.renderMode.ordinal() + vals.length - 1) % vals.length] : s.renderMode.next();
                         OreVisionConfig.markDirty();
                         return true;
                     }
@@ -1829,7 +2056,7 @@ public class OreVisionScreen extends Screen {
                     case TOGGLE_HUD -> { s.hudEnabled = !s.hudEnabled; OreVisionConfig.markDirty(); return true; }
                     case HUD_STYLE -> {
                         HudStyle cur = s.hudStyle != null ? s.hudStyle : HudStyle.CARD;
-                        s.hudStyle = button == 1 ? cur.prev() : cur.next();
+                        s.hudStyle = button == InputConstants.MOUSE_BUTTON_RIGHT ? cur.prev() : cur.next();
                         OreVisionConfig.markDirty();
                         return true;
                     }
@@ -1858,7 +2085,11 @@ public class OreVisionScreen extends Screen {
                         }
                         bx -= 80;
                         if (UiTheme.inside(mx, my, bx, y + 4, 76, 16)) {
+                            //? if >=26.3 {
+                            /*com.mojang.blaze3d.Blaze3D.openPath(OreVisionConfig.getConfigDir());
+                            *///?} else {
                             Util.getPlatform().openPath(OreVisionConfig.getConfigDir());
+                            //?}
                             return true;
                         }
                     }
@@ -1958,6 +2189,31 @@ public class OreVisionScreen extends Screen {
         return mapping != null ? mapping.getTranslatedKeyMessage().getString() : fallback;
     }
 
+    //? if >=26.1 {
+    /*@Override
+    public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        if (draggingScrollbar) {
+            scrollFromMouseY(event.y());
+            return true;
+        }
+        if (draggingSlider != null) {
+            applySliderDrag(event.x());
+            return true;
+        }
+        return super.mouseDragged(event, dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseReleased(MouseButtonEvent event) {
+        if (draggingScrollbar || draggingSlider != null) {
+            draggingScrollbar = false;
+            draggingSlider = null;
+            OreVisionConfig.flushIfDirty(true);
+            return true;
+        }
+        return super.mouseReleased(event);
+    }
+    *///?} else {
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
         if (draggingScrollbar) {
@@ -1981,6 +2237,7 @@ public class OreVisionScreen extends Screen {
         }
         return super.mouseReleased(mouseX, mouseY, button);
     }
+    //?}
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
@@ -1989,9 +2246,25 @@ public class OreVisionScreen extends Screen {
         return true;
     }
 
+    //? if >=26.1 {
+    /*@Override
+    public boolean keyPressed(KeyEvent event) {
+        if (event.key() == InputConstants.KEY_ESCAPE) {
+            if (searchBox != null && searchBox.isFocused() && !searchBox.getValue().isEmpty()) {
+                searchBox.setValue("");
+                lastSearch = "";
+                rebuildRows();
+                return true;
+            }
+            onClose();
+            return true;
+        }
+        return super.keyPressed(event);
+    }
+    *///?} else {
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+        if (keyCode == InputConstants.KEY_ESCAPE) {
             if (searchBox != null && searchBox.isFocused() && !searchBox.getValue().isEmpty()) {
                 searchBox.setValue("");
                 lastSearch = "";
@@ -2003,12 +2276,13 @@ public class OreVisionScreen extends Screen {
         }
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
+    //?}
 
     @Override
     public void onClose() {
         OreVisionConfig.flushIfDirty(true);
         if (minecraft != null) {
-            minecraft.setScreen(parent);
+            ClientCompat.setScreen(minecraft, parent);
         }
     }
 

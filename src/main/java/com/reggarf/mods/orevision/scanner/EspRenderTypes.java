@@ -1,5 +1,6 @@
 package com.reggarf.mods.orevision.scanner;
 
+//? if <26.1 {
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.renderer.GameRenderer;
@@ -75,3 +76,4 @@ public final class EspRenderTypes extends RenderStateShard {
         );
     }
 }
+//?}

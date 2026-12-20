@@ -5,6 +5,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.item.DyeColor;
@@ -15,7 +16,9 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.ShulkerBoxBlock;
 
 import java.awt.Color;
+import java.io.InputStream;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class ColorUtil {
@@ -105,18 +108,19 @@ public final class ColorUtil {
 
     public static int defaultEntityColor(EntityType<?> type) {
         ResourceLocation id = BuiltInRegistries.ENTITY_TYPE.getKey(type);
-        if (type == EntityType.ITEM) return 0xFF38BDF8;
-        if (type == EntityType.EXPERIENCE_ORB) return 0xFFA3E635;
-        if (type == EntityType.WITHER || type == EntityType.ENDER_DRAGON || type == EntityType.WARDEN) {
+        String path = id != null ? id.getPath() : "";
+        if (path.equals("item")) return 0xFF38BDF8;
+        if (path.equals("experience_orb")) return 0xFFA3E635;
+        if (path.equals("wither") || path.equals("ender_dragon") || path.equals("warden")) {
             return 0xFFE879F9;
         }
-        if (type == EntityType.VILLAGER || type == EntityType.WANDERING_TRADER) {
+        if (path.equals("villager") || path.equals("wandering_trader")) {
             return 0xFF34D399;
         }
-        if (type == EntityType.IRON_GOLEM || type == EntityType.SNOW_GOLEM) {
+        if (path.equals("iron_golem") || path.equals("snow_golem")) {
             return 0xFFE2E8F0;
         }
-        if (id != null && (id.getPath().contains("chest") || id.getPath().contains("hopper"))) {
+        if (path.contains("chest") || path.contains("hopper")) {
             return 0xFFF59E0B;
         }
         MobCategory cat = type.getCategory();
@@ -165,71 +169,94 @@ public final class ColorUtil {
     private static int extractItemColor(Item item) {
         try {
             Minecraft mc = Minecraft.getInstance();
-            if (mc == null || mc.getItemRenderer() == null) return 0;
+            if (mc == null) return 0;
 
+            //? if >=26.1 {
+            /*Block block = Block.byItem(item);
+            if (block == net.minecraft.world.level.block.Blocks.AIR) return 0;
+            TextureAtlasSprite sprite = mc.getModelManager()
+                    .getBlockStateModelSet()
+                    .getParticleMaterial(block.defaultBlockState())
+                    .sprite();
+            *///?} else {
+            if (mc.getItemRenderer() == null) return 0;
             TextureAtlasSprite sprite = mc.getItemRenderer()
                     .getModel(new ItemStack(item), null, null, 0)
                     .getParticleIcon();
+            //?}
             if (sprite == null || sprite.contents() == null) return 0;
 
-            NativeImage img = sprite.contents().getOriginalImage();
-            if (img == null || img.format() != NativeImage.Format.RGBA) return 0;
+            ResourceLocation spriteId = sprite.contents().name();
+            ResourceLocation texLoc = spriteId.withPath(p -> "textures/" + p + ".png");
+            Optional<Resource> res = mc.getResourceManager().getResource(texLoc);
+            if (res.isEmpty()) return 0;
 
-            int[] hueCount = new int[360];
-            int[][] rgbSum = new int[360][3];
-            int totalR = 0, totalG = 0, totalB = 0, totalCount = 0;
+            try (InputStream in = res.get().open(); NativeImage img = NativeImage.read(in)) {
+                if (img.format() != NativeImage.Format.RGBA) return 0;
 
-            int w = img.getWidth();
-            int h = img.getHeight();
-            for (int x = 0; x < w; x++) {
-                for (int y = 0; y < h; y++) {
-                    // NativeImage.getPixelRGBA stores little-endian RGBA bytes: 0xAABBGGRR
-                    int abgr = img.getPixelRGBA(x, y);
-                    int a = (abgr >>> 24) & 0xFF;
-                    if (a < 40) continue;
+                int[] hueCount = new int[360];
+                int[][] rgbSum = new int[360][3];
+                int totalR = 0, totalG = 0, totalB = 0, totalCount = 0;
 
-                    int r = abgr & 0xFF;
-                    int g = (abgr >> 8) & 0xFF;
-                    int b = (abgr >> 16) & 0xFF;
+                int w = img.getWidth();
+                int h = img.getHeight();
+                for (int x = 0; x < w; x++) {
+                    for (int y = 0; y < h; y++) {
+                        //? if >=26.1 {
+                        /*int argb = img.getPixel(x, y);
+                        int a = (argb >>> 24) & 0xFF;
+                        int r = (argb >> 16) & 0xFF;
+                        int g = (argb >> 8) & 0xFF;
+                        int b = argb & 0xFF;
+                        *///?} else {
+                        // NativeImage.getPixelRGBA stores little-endian RGBA bytes: 0xAABBGGRR
+                        int abgr = img.getPixelRGBA(x, y);
+                        int a = (abgr >>> 24) & 0xFF;
+                        int r = abgr & 0xFF;
+                        int g = (abgr >> 8) & 0xFF;
+                        int b = (abgr >> 16) & 0xFF;
+                        //?}
+                        if (a < 40) continue;
 
-                    if (r + g + b < 90) continue;
-                    totalR += r;
-                    totalG += g;
-                    totalB += b;
-                    totalCount++;
+                        if (r + g + b < 90) continue;
+                        totalR += r;
+                        totalG += g;
+                        totalB += b;
+                        totalCount++;
 
-                    float[] hsv = Color.RGBtoHSB(r, g, b, null);
-                    if (hsv[1] < 0.28f || hsv[2] < 0.35f) continue;
+                        float[] hsv = Color.RGBtoHSB(r, g, b, null);
+                        if (hsv[1] < 0.28f || hsv[2] < 0.35f) continue;
 
-                    int hue = Math.min(359, (int) (hsv[0] * 359));
-                    hueCount[hue]++;
-                    rgbSum[hue][0] += r;
-                    rgbSum[hue][1] += g;
-                    rgbSum[hue][2] += b;
+                        int hue = Math.min(359, (int) (hsv[0] * 359));
+                        hueCount[hue]++;
+                        rgbSum[hue][0] += r;
+                        rgbSum[hue][1] += g;
+                        rgbSum[hue][2] += b;
+                    }
                 }
-            }
 
-            int bestHue = -1;
-            int bestCount = 0;
-            for (int i = 0; i < 360; i++) {
-                if (hueCount[i] > bestCount) {
-                    bestCount = hueCount[i];
-                    bestHue = i;
+                int bestHue = -1;
+                int bestCount = 0;
+                for (int i = 0; i < 360; i++) {
+                    if (hueCount[i] > bestCount) {
+                        bestCount = hueCount[i];
+                        bestHue = i;
+                    }
                 }
-            }
 
-            if (bestHue != -1 && bestCount >= 3) {
-                int r = rgbSum[bestHue][0] / bestCount;
-                int g = rgbSum[bestHue][1] / bestCount;
-                int b = rgbSum[bestHue][2] / bestCount;
-                return boostVisibility(0xFF000000 | (r << 16) | (g << 8) | b);
-            }
+                if (bestHue != -1 && bestCount >= 3) {
+                    int r = rgbSum[bestHue][0] / bestCount;
+                    int g = rgbSum[bestHue][1] / bestCount;
+                    int b = rgbSum[bestHue][2] / bestCount;
+                    return boostVisibility(0xFF000000 | (r << 16) | (g << 8) | b);
+                }
 
-            if (totalCount > 0) {
-                int r = totalR / totalCount;
-                int g = totalG / totalCount;
-                int b = totalB / totalCount;
-                return boostVisibility(0xFF000000 | (r << 16) | (g << 8) | b);
+                if (totalCount > 0) {
+                    int r = totalR / totalCount;
+                    int g = totalG / totalCount;
+                    int b = totalB / totalCount;
+                    return boostVisibility(0xFF000000 | (r << 16) | (g << 8) | b);
+                }
             }
         } catch (Throwable ignored) {
         }

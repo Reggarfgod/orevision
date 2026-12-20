@@ -1,8 +1,10 @@
 package com.reggarf.mods.orevision.util;
 
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.Container;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -11,13 +13,19 @@ import net.minecraft.world.level.block.entity.SpawnerBlockEntity;
 import net.minecraft.world.level.block.entity.TrialSpawnerBlockEntity;
 import net.minecraft.world.level.block.entity.vault.VaultBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
-import net.neoforged.neoforge.common.Tags;
 
-import javax.annotation.Nullable;
+import org.jetbrains.annotations.Nullable;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class BlockClassifier {
+
+    private static final TagKey<Block> COMMON_ORES = TagKey.create(
+            Registries.BLOCK, ResourceLocation.fromNamespaceAndPath("c", "ores"));
+    private static final TagKey<Block> COMMON_CHESTS = TagKey.create(
+            Registries.BLOCK, ResourceLocation.fromNamespaceAndPath("c", "chests"));
+    private static final TagKey<Block> COMMON_BARRELS = TagKey.create(
+            Registries.BLOCK, ResourceLocation.fromNamespaceAndPath("c", "barrels"));
 
     /** Dynamically learned modded storage blocks discovered from loaded BlockEntities. */
     private static final Set<Block> DISCOVERED_STORAGE_BLOCKS = ConcurrentHashMap.newKeySet();
@@ -25,10 +33,19 @@ public final class BlockClassifier {
     private BlockClassifier() {
     }
 
+    private static boolean hasTag(BlockState state, TagKey<Block> tag) {
+        try {
+            return state.is(tag);
+        } catch (IllegalStateException ignored) {
+            // Tags are not bound yet during early client init or on the title screen.
+            return false;
+        }
+    }
+
     public static boolean isOre(Block block) {
         if (block == null || block == Blocks.AIR) return false;
         BlockState state = block.defaultBlockState();
-        if (state.is(Tags.Blocks.ORES)) return true;
+        if (hasTag(state, COMMON_ORES)) return true;
         if (block == Blocks.ANCIENT_DEBRIS
                 || block == Blocks.GILDED_BLACKSTONE
                 || block == Blocks.BUDDING_AMETHYST) {
@@ -67,9 +84,9 @@ public final class BlockClassifier {
         }
 
         BlockState state = block.defaultBlockState();
-        if (state.is(Tags.Blocks.CHESTS)
-                || state.is(Tags.Blocks.BARRELS)
-                || state.is(BlockTags.SHULKER_BOXES)) {
+        if (hasTag(state, COMMON_CHESTS)
+                || hasTag(state, COMMON_BARRELS)
+                || hasTag(state, BlockTags.SHULKER_BOXES)) {
             return true;
         }
 
@@ -116,9 +133,10 @@ public final class BlockClassifier {
     public static String storageSubtype(Block block) {
         if (block instanceof EnderChestBlock) return "Ender";
         if (block instanceof TrappedChestBlock) return "Trapped";
-        if (block instanceof AbstractChestBlock<?> || block.defaultBlockState().is(Tags.Blocks.CHESTS)) return "Chest";
-        if (block instanceof ShulkerBoxBlock || block.defaultBlockState().is(BlockTags.SHULKER_BOXES)) return "Shulker";
-        if (block instanceof BarrelBlock || block.defaultBlockState().is(Tags.Blocks.BARRELS)) return "Barrel";
+        BlockState state = block.defaultBlockState();
+        if (block instanceof AbstractChestBlock<?> || hasTag(state, COMMON_CHESTS)) return "Chest";
+        if (block instanceof ShulkerBoxBlock || hasTag(state, BlockTags.SHULKER_BOXES)) return "Shulker";
+        if (block instanceof BarrelBlock || hasTag(state, COMMON_BARRELS)) return "Barrel";
         if (block instanceof AbstractFurnaceBlock) return "Furnace";
         if (block instanceof HopperBlock) return "Hopper";
         if (block instanceof DispenserBlock || block instanceof DropperBlock) return "Redstone";

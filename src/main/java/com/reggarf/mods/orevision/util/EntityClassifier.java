@@ -1,5 +1,7 @@
 package com.reggarf.mods.orevision.util;
 
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 
@@ -29,18 +31,16 @@ public final class EntityClassifier {
     }
 
     public static Group classify(EntityType<?> type) {
-        if (type == EntityType.ITEM || type == EntityType.EXPERIENCE_ORB) {
+        ResourceLocation id = BuiltInRegistries.ENTITY_TYPE.getKey(type);
+        String path = id != null ? id.getPath() : "";
+        if (path.equals("item") || path.equals("experience_orb")) {
             return Group.ITEM;
         }
-        if (type == EntityType.BOAT
-                || type == EntityType.CHEST_BOAT
-                || type == EntityType.MINECART
-                || type == EntityType.CHEST_MINECART
-                || type == EntityType.FURNACE_MINECART
-                || type == EntityType.HOPPER_MINECART
-                || type == EntityType.TNT_MINECART
-                || type == EntityType.SPAWNER_MINECART
-                || type == EntityType.COMMAND_BLOCK_MINECART) {
+        if (path.endsWith("_boat")
+                || path.endsWith("_raft")
+                || path.equals("boat")
+                || path.equals("chest_boat")
+                || path.endsWith("minecart")) {
             return Group.VEHICLE;
         }
         MobCategory cat = type.getCategory();
@@ -59,12 +59,15 @@ public final class EntityClassifier {
     }
 
     public static boolean isDefaultEnabled(EntityType<?> type) {
-        if (type == EntityType.PLAYER) return false;
+        if (ClientCompat.isPlayerEntity(type)) return false;
         Group g = classify(type);
+        ResourceLocation id = BuiltInRegistries.ENTITY_TYPE.getKey(type);
+        String path = id != null ? id.getPath() : "";
         return g == Group.HOSTILE
-                || type == EntityType.ITEM
-                || type == EntityType.CHEST_MINECART
-                || type == EntityType.CHEST_BOAT
-                || type == EntityType.VILLAGER;
+                || path.equals("item")
+                || path.equals("chest_minecart")
+                || path.endsWith("chest_boat")
+                || path.endsWith("chest_raft")
+                || path.equals("villager");
     }
 }

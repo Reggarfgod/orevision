@@ -203,8 +203,13 @@ public final class BlockScanner {
         }
 
         int radius = s.scanRadius;
+        //? if >=26.1 {
+        /*int minY = Math.max(level.getMinY(), s.minY);
+        int maxY = Math.min(level.getMaxY(), s.maxY);
+        *///?} else {
         int minY = Math.max(level.getMinBuildHeight(), s.minY);
         int maxY = Math.min(level.getMaxBuildHeight() - 1, s.maxY);
+        //?}
         int maxBlocks = s.maxRenderedBlocks;
         int minChunkX = (playerPos.getX() - radius) >> 4;
         int maxChunkX = (playerPos.getX() + radius) >> 4;
@@ -247,8 +252,13 @@ public final class BlockScanner {
     private static void scanStorageBlockEntities(ClientLevel level, BlockPos center, ModSettings s) {
         int radius = s.storageRadius;
         int rSq = radius * radius;
+        //? if >=26.1 {
+        /*int minY = Math.max(level.getMinY(), s.minY);
+        int maxY = Math.min(level.getMaxY(), s.maxY);
+        *///?} else {
         int minY = Math.max(level.getMinBuildHeight(), s.minY);
         int maxY = Math.min(level.getMaxBuildHeight() - 1, s.maxY);
+        //?}
 
         int minChunkX = (center.getX() - radius) >> 4;
         int maxChunkX = (center.getX() + radius) >> 4;

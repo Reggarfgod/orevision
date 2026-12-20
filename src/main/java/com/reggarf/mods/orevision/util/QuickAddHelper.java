@@ -89,8 +89,6 @@ public final class QuickAddHelper {
     }
 
     public static void notify(Minecraft mc, Component message) {
-        if (mc.player != null) {
-            mc.player.displayClientMessage(message, true);
-        }
+        ClientCompat.sendOverlay(mc, message);
     }
 }

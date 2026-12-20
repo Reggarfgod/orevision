@@ -4,12 +4,15 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.reflect.TypeToken;
 import com.mojang.logging.LogUtils;
+import com.reggarf.mods.orevision.client.ZoomController;
 import com.reggarf.mods.orevision.scanner.BlockScanner;
 import com.reggarf.mods.orevision.scanner.BoxRenderMode;
 import com.reggarf.mods.orevision.scanner.EspRenderer;
+import com.reggarf.mods.orevision.scanner.StorageItemCache;
 import com.reggarf.mods.orevision.screen.OreVisionScreen;
 import com.reggarf.mods.orevision.screen.StyleEditorScreen;
 import com.reggarf.mods.orevision.util.BlockClassifier;
+import com.reggarf.mods.orevision.util.ClientCompat;
 import com.reggarf.mods.orevision.util.ColorUtil;
 import com.reggarf.mods.orevision.util.EntityClassifier;
 import net.minecraft.ChatFormatting;
@@ -39,6 +42,7 @@ public final class OreVisionConfig {
     private static final Map<ResourceLocation, TargetEntry> BLOCKS = new ConcurrentHashMap<>();
     private static final Map<ResourceLocation, TargetEntry> ENTITIES = new ConcurrentHashMap<>();
     private static final Map<String, PlayerEntry> PLAYERS = new ConcurrentHashMap<>();
+    private static final Set<ResourceLocation> STORAGE_ITEM_FILTER = ConcurrentHashMap.newKeySet();
 
     private static volatile ModSettings settings = new ModSettings();
     private static volatile boolean dirty = false;
@@ -100,6 +104,7 @@ public final class OreVisionConfig {
         BLOCKS.clear();
         ENTITIES.clear();
         PLAYERS.clear();
+        STORAGE_ITEM_FILTER.clear();
         settings = new ModSettings();
 
         Path file = getConfigFile();
@@ -123,6 +128,14 @@ public final class OreVisionConfig {
                             }
                         });
                     }
+                    if (data.storageItemFilter != null) {
+                        for (String raw : data.storageItemFilter) {
+                            ResourceLocation id = ResourceLocation.tryParse(raw);
+                            if (id != null) {
+                                STORAGE_ITEM_FILTER.add(id);
+                            }
+                        }
+                    }
                 }
             } catch (Exception e) {
                 LOGGER.warn("Failed to load OreVision config.json, using defaults", e);
@@ -132,7 +145,10 @@ public final class OreVisionConfig {
         }
 
         loaded = true;
-        ensureDefaultsPopulated();
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null && mc.level != null) {
+            ensureDefaultsPopulated();
+        }
         dirty = false;
         configRevision++;
     }
@@ -174,6 +190,12 @@ public final class OreVisionConfig {
             data.blocks = writeTargetMap(BLOCKS);
             data.entities = writeTargetMap(ENTITIES);
             data.players = new TreeMap<>(PLAYERS);
+            List<String> filterIds = new ArrayList<>(STORAGE_ITEM_FILTER.size());
+            for (ResourceLocation id : STORAGE_ITEM_FILTER) {
+                filterIds.add(id.toString());
+            }
+            Collections.sort(filterIds);
+            data.storageItemFilter = filterIds;
 
             Files.writeString(file, GSON.toJson(data));
             dirty = false;
@@ -202,7 +224,7 @@ public final class OreVisionConfig {
         }
 
         for (EntityType<?> type : BuiltInRegistries.ENTITY_TYPE) {
-            if (type == EntityType.PLAYER) continue;
+            if (ClientCompat.isPlayerEntity(type)) continue;
             ResourceLocation id = BuiltInRegistries.ENTITY_TYPE.getKey(type);
             if (id == null) continue;
             ENTITIES.computeIfAbsent(id, k -> new TargetEntry(
@@ -444,23 +466,25 @@ public final class OreVisionConfig {
         BLOCKS.clear();
         ENTITIES.clear();
         PLAYERS.clear();
+        STORAGE_ITEM_FILTER.clear();
         ColorUtil.clearCache();
         BlockClassifier.clearDiscovered();
         BlockScanner.shutdown();
+        StorageItemCache.clear();
+        ZoomController.reset();
         EspRenderer.clearScreenBoxes2D();
 
         deleteOwnConfigDirectory();
 
         if (mc != null) {
-            if (mc.screen instanceof OreVisionScreen || mc.screen instanceof StyleEditorScreen) {
-                mc.setScreen(null);
+            net.minecraft.client.gui.screens.Screen screen = ClientCompat.getScreen(mc);
+            if (screen instanceof OreVisionScreen || screen instanceof StyleEditorScreen) {
+                ClientCompat.setScreen(mc, null);
             }
-            if (mc.player != null) {
-                mc.player.displayClientMessage(
-                        Component.literal("OreVision stopped and config deleted.").withStyle(ChatFormatting.RED),
-                        true
-                );
-            }
+            ClientCompat.sendOverlay(
+                    mc,
+                    Component.literal("OreVision stopped and config deleted.").withStyle(ChatFormatting.RED)
+            );
         }
     }
 
@@ -488,6 +512,28 @@ public final class OreVisionConfig {
         } catch (Exception e) {
             LOGGER.warn("Failed to delete OreVision config directory", e);
         }
+    }
+
+    public static Set<ResourceLocation> storageItemFilter() {
+        return STORAGE_ITEM_FILTER;
+    }
+
+    public static boolean isStorageItemFiltered(ResourceLocation id) {
+        return id != null && STORAGE_ITEM_FILTER.contains(id);
+    }
+
+    public static void toggleStorageItemFilter(ResourceLocation id) {
+        if (id == null) return;
+        if (!STORAGE_ITEM_FILTER.remove(id)) {
+            STORAGE_ITEM_FILTER.add(id);
+        }
+        markDirty();
+    }
+
+    public static void clearStorageItemFilter() {
+        if (STORAGE_ITEM_FILTER.isEmpty()) return;
+        STORAGE_ITEM_FILTER.clear();
+        markDirty();
     }
 
     public static long countEnabled(EspCategory category) {
@@ -524,6 +570,7 @@ public final class OreVisionConfig {
         Map<String, TargetEntry> blocks;
         Map<String, TargetEntry> entities;
         Map<String, PlayerEntry> players;
+        List<String> storageItemFilter;
     }
 
     private static class LegacyOreEntry {

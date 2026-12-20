@@ -1,8 +1,9 @@
 package com.reggarf.mods.orevision.screen;
 
-import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.platform.InputConstants;
 import com.reggarf.mods.orevision.config.OreVisionConfig;
 import com.reggarf.mods.orevision.scanner.BoxRenderMode;
+import com.reggarf.mods.orevision.util.ClientCompat;
 import com.reggarf.mods.orevision.util.ColorUtil;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -11,10 +12,15 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
-import org.lwjgl.glfw.GLFW;
+//? if >=26.1 {
+/*import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+*///?} else {
+import com.mojang.blaze3d.systems.RenderSystem;
 import org.lwjgl.opengl.GL11;
+//?}
 
-import javax.annotation.Nullable;
+import org.jetbrains.annotations.Nullable;
 
 public class StyleEditorScreen extends Screen {
 
@@ -175,6 +181,21 @@ public class StyleEditorScreen extends Screen {
         return false;
     }
 
+    //? if >=26.1 {
+    /*@Override
+    public void extractBackground(GuiGraphics gfx, int mouseX, int mouseY, float partialTick) {
+        // Prevent vanilla blur from blurring the modal color picker over its parent screen.
+    }
+
+    @Override
+    public void extractRenderState(GuiGraphics gfx, int mouseX, int mouseY, float partialTick) {
+        if (parent != null) {
+            parent.extractRenderState(gfx, -999, -999, partialTick);
+        }
+        renderModalContent(gfx, mouseX, mouseY);
+        super.extractRenderState(gfx, mouseX, mouseY, partialTick);
+    }
+    *///?} else {
     @Override
     public void renderBackground(GuiGraphics gfx, int mouseX, int mouseY, float partialTick) {
         // Prevent vanilla 1.21 menu blur from blurring the modal color picker over its parent screen.
@@ -188,6 +209,12 @@ public class StyleEditorScreen extends Screen {
             gfx.flush();
             RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
         }
+        renderModalContent(gfx, mouseX, mouseY);
+        super.render(gfx, mouseX, mouseY, partialTick);
+    }
+    //?}
+
+    private void renderModalContent(GuiGraphics gfx, int mouseX, int mouseY) {
         gfx.fill(0, 0, width, height, 0x9905080F);
 
         UiTheme.drawPanel(gfx, px, py, pw, ph, UiTheme.MODAL_BG, UiTheme.BORDER_STRONG);
@@ -318,13 +345,25 @@ public class StyleEditorScreen extends Screen {
         UiTheme.drawAccentButton(gfx, font, saveX, footY, 60, 20, "Save",
                 UiTheme.inside(mouseX, mouseY, saveX, footY, 60, 20), UiTheme.ACCENT);
 
-        // Render EditBox
-        super.render(gfx, mouseX, mouseY, partialTick);
     }
 
+    //? if >=26.1 {
+    /*@Override
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (event.button() == InputConstants.MOUSE_BUTTON_LEFT && handleMouseClick(event.x(), event.y(), event.button(), event, doubleClick)) return true;
+        return super.mouseClicked(event, doubleClick);
+    }
+
+    private boolean handleMouseClick(double mouseX, double mouseY, int button, MouseButtonEvent rawEvent, boolean doubleClick) {
+    *///?} else {
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (button != 0) return super.mouseClicked(mouseX, mouseY, button);
+        if (button == InputConstants.MOUSE_BUTTON_LEFT && handleMouseClick(mouseX, mouseY, button)) return true;
+        return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    private boolean handleMouseClick(double mouseX, double mouseY, int button) {
+    //?}
 
         // Close button
         if (UiTheme.inside(mouseX, mouseY, px + pw - 24, py + 10, 16, 16)) {
@@ -337,7 +376,11 @@ public class StyleEditorScreen extends Screen {
         if (UiTheme.inside(mouseX, mouseY, sliderX + 40, hexY, hexW, 16)) {
             setFocused(hexBox);
             hexBox.setFocused(true);
+            //? if >=26.1 {
+            /*hexBox.mouseClicked(rawEvent, doubleClick);
+            *///?} else {
             hexBox.mouseClicked(mouseX, mouseY, button);
+            //?}
             return true;
         }
 
@@ -447,9 +490,28 @@ public class StyleEditorScreen extends Screen {
             return true;
         }
 
-        return super.mouseClicked(mouseX, mouseY, button);
+        return false;
     }
 
+    //? if >=26.1 {
+    /*@Override
+    public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        if (dragTarget != 0) {
+            updateDrag(event.x(), event.y());
+            return true;
+        }
+        return super.mouseDragged(event, dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseReleased(MouseButtonEvent event) {
+        if (dragTarget != 0) {
+            dragTarget = 0;
+            return true;
+        }
+        return super.mouseReleased(event);
+    }
+    *///?} else {
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
         if (dragTarget != 0) {
@@ -466,6 +528,53 @@ public class StyleEditorScreen extends Screen {
             return true;
         }
         return super.mouseReleased(mouseX, mouseY, button);
+    }
+    //?}
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        int step = scrollY > 0 ? 1 : (scrollY < 0 ? -1 : 0);
+        if (step == 0) return false;
+
+        if (UiTheme.inside(mouseX, mouseY, hueX, hueY, hueW, hueH)) {
+            hue = Mth.clamp(hue - step * 0.02f, 0.0f, 0.9999f);
+            syncHexBox();
+            return true;
+        }
+        int delta = step * 5;
+        if (UiTheme.inside(mouseX, mouseY, sliderX, rY, sliderW, sliderH)) {
+            adjustChannel(3, delta);
+            return true;
+        }
+        if (UiTheme.inside(mouseX, mouseY, sliderX, gY, sliderW, sliderH)) {
+            adjustChannel(4, delta);
+            return true;
+        }
+        if (UiTheme.inside(mouseX, mouseY, sliderX, bY, sliderW, sliderH)) {
+            adjustChannel(5, delta);
+            return true;
+        }
+        if (UiTheme.inside(mouseX, mouseY, sliderX, aY, sliderW, sliderH)) {
+            adjustChannel(6, delta);
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+    }
+
+    private void adjustChannel(int target, int delta) {
+        if (target == 6) {
+            alpha = Mth.clamp(alpha + delta, 0, 255);
+        } else {
+            int cur = currentArgb();
+            int r = (cur >> 16) & 0xFF;
+            int g = (cur >> 8) & 0xFF;
+            int b = cur & 0xFF;
+            if (target == 3) r = Mth.clamp(r + delta, 0, 255);
+            else if (target == 4) g = Mth.clamp(g + delta, 0, 255);
+            else b = Mth.clamp(b + delta, 0, 255);
+            applyArgb(ColorUtil.packArgb(alpha, r, g, b));
+        }
+        syncHexBox();
     }
 
     private void updateDrag(double mx, double my) {
@@ -494,13 +603,31 @@ public class StyleEditorScreen extends Screen {
         }
     }
 
-    @Override
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+    //? if >=26.1 {
+    /*@Override
+    public boolean keyPressed(KeyEvent event) {
+        int keyCode = event.key();
+        if (keyCode == InputConstants.KEY_ESCAPE) {
             onClose();
             return true;
         }
-        if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
+        if (keyCode == InputConstants.KEY_RETURN || keyCode == InputConstants.KEY_NUMPADENTER) {
+            onSave.onSave(currentArgb(), entryEnabled, entryTracer, entryLabel, styleOverride);
+            OreVisionConfig.markDirty();
+            OreVisionConfig.save();
+            onClose();
+            return true;
+        }
+        return super.keyPressed(event);
+    }
+    *///?} else {
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (keyCode == InputConstants.KEY_ESCAPE) {
+            onClose();
+            return true;
+        }
+        if (keyCode == InputConstants.KEY_RETURN || keyCode == InputConstants.KEY_NUMPADENTER) {
             onSave.onSave(currentArgb(), entryEnabled, entryTracer, entryLabel, styleOverride);
             OreVisionConfig.markDirty();
             OreVisionConfig.save();
@@ -509,7 +636,17 @@ public class StyleEditorScreen extends Screen {
         }
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
+    //?}
 
+    //? if >=26.1 {
+    /*@Override
+    public void resize(int width, int height) {
+        if (parent != null) {
+            parent.resize(width, height);
+        }
+        super.resize(width, height);
+    }
+    *///?} else {
     @Override
     public void resize(net.minecraft.client.Minecraft minecraft, int width, int height) {
         if (parent != null) {
@@ -517,11 +654,12 @@ public class StyleEditorScreen extends Screen {
         }
         super.resize(minecraft, width, height);
     }
+    //?}
 
     @Override
     public void onClose() {
         if (minecraft != null) {
-            minecraft.setScreen(parent);
+            ClientCompat.setScreen(minecraft, parent);
         }
     }
 }
